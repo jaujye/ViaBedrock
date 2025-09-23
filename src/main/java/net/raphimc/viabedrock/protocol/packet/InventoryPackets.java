@@ -69,8 +69,10 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerTyp
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InteractPacket_Action;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ModalFormCancelReason;
 import net.raphimc.viabedrock.protocol.data.enums.java.ClickType;
+import net.raphimc.viabedrock.protocol.data.ItemStackRequest;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.FullContainerName;
+import net.raphimc.viabedrock.protocol.util.ItemStackRequestTranslator;
 import net.raphimc.viabedrock.protocol.rewriter.BlockStateRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
@@ -474,6 +476,24 @@ public class InventoryPackets {
         protocol.registerServerbound(ServerboundPackets1_21_6.SET_CARRIED_ITEM, ServerboundBedrockPackets.MOB_EQUIPMENT, wrapper -> {
             final short slot = wrapper.read(Types.SHORT); // slot
             wrapper.user().get(InventoryTracker.class).getInventoryContainer().setSelectedHotbarSlot((byte) slot, wrapper); // slot
+        });
+        protocol.registerServerbound(ServerboundPackets1_21_6.CONTAINER_CLICK, ServerboundBedrockPackets.ITEM_STACK_REQUEST, wrapper -> {
+            wrapper.cancel();
+            final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
+            final ItemStackRequest[] requests = wrapper.read(BedrockTypes.ITEM_STACK_REQUEST_ARRAY); // requests
+
+            if (inventoryTracker.getPendingCloseContainer() != null) {
+                return;
+            }
+
+            for (ItemStackRequest request : requests) {
+                if (!ItemStackRequestTranslator.translateItemStackRequest(wrapper.user(), request)) {
+                    ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Failed to translate ItemStackRequest with ID: " + request.getRequestId());
+                    // For now, just log the failure. The response will be handled by the server.
+                } else {
+                    ViaBedrock.getPlatform().getLogger().log(Level.INFO, "Successfully translated ItemStackRequest with ID: " + request.getRequestId());
+                }
+            }
         });
     }
 

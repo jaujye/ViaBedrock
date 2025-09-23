@@ -58,6 +58,17 @@ dependencies {
     compileOnly "io.netty:netty-handler:4.2.6.Final"
     compileOnly "com.google.code.gson:gson:2.13.2"
 
+    // Test dependencies for Phase 3 comprehensive testing
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.1"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.10.1"
+    testImplementation "org.mockito:mockito-core:5.8.0"
+    testImplementation "org.mockito:mockito-junit-jupiter:5.8.0"
+    testImplementation "com.viaversion:viaversion-common:5.5.0-SNAPSHOT"
+    testImplementation "org.yaml:snakeyaml:2.5"
+    testImplementation "com.google.guava:guava:33.5.0-jre"
+    testImplementation "io.netty:netty-handler:4.2.6.Final"
+    testImplementation "com.google.code.gson:gson:2.13.2"
+
     api("io.netty:netty-codec-http:4.2.6.Final") {
         transitive = false
     }
@@ -92,4 +103,52 @@ dependencies {
 
     toolImplementation "org.trimou:trimou-core:2.5.1.Final"
     toolImplementation "org.jsoup:jsoup:1.21.2"
+}
+
+// Test configuration for Phase 3 comprehensive testing
+test {
+    useJUnitPlatform()
+
+    // Performance test configuration
+    systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+    systemProperty 'junit.jupiter.execution.parallel.mode.default', 'concurrent'
+
+    // Test reporting
+    testLogging {
+        events "passed", "skipped", "failed"
+        exceptionFormat "full"
+    }
+
+    // Memory configuration for large tests
+    jvmArgs '-Xmx2g', '-XX:+UseG1GC'
+}
+
+// Separate task for integration tests
+task integrationTest(type: Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+
+    include '**/integration/**/*Test.class'
+
+    testLogging {
+        events "passed", "skipped", "failed"
+        exceptionFormat "full"
+    }
+}
+
+// Performance benchmark task
+task performanceTest(type: Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+
+    include '**/performance/**/*Test.class'
+
+    jvmArgs '-Xmx4g', '-XX:+UseG1GC', '-XX:+UseStringDeduplication'
+
+    testLogging {
+        events "passed", "skipped", "failed"
+        exceptionFormat "full"
+    }
 }

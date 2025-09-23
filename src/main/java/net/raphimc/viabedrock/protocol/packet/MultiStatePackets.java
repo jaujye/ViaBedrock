@@ -136,12 +136,15 @@ public class MultiStatePackets {
             if (channels.contains(ViaBedrockUtilityInterface.CONFIRM_CHANNEL)) {
                 ViaBedrockUtilityInterface.confirmPresence(wrapper.user());
             }
-        } else if (channel.equals("carpet:hello")) {
-            final byte[] data = wrapper.read(Types.SERVERBOUND_CUSTOM_PAYLOAD_DATA);
-            wrapper.user().get(CarpetProtocolStorage.class).handleCarpetHello(data);
-        } else if (channel.equals(ServuxPackets.SERVUX_CHANNEL)) {
-            wrapper.resetReader();
-            ServuxPackets.SERVUX_PACKET_HANDLER.handle(wrapper);
+        } else if (wrapper.user().getProtocolInfo().getServerState() == State.PLAY) {
+            // Only process mod-specific custom protocols during PLAY state to prevent login interference
+            if (channel.equals("carpet:hello")) {
+                final byte[] data = wrapper.read(Types.SERVERBOUND_CUSTOM_PAYLOAD_DATA);
+                wrapper.user().get(CarpetProtocolStorage.class).handleCarpetHello(data);
+            } else if (channel.equals(ServuxPackets.SERVUX_CHANNEL)) {
+                wrapper.resetReader();
+                ServuxPackets.SERVUX_PACKET_HANDLER.handle(wrapper);
+            }
         }
     };
 

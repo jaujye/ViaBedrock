@@ -19,6 +19,8 @@ package net.raphimc.viabedrock.protocol.rewriter;
 
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.viaversion.nbt.tag.*;
 import com.viaversion.viaversion.api.connection.StorableObject;
 import com.viaversion.viaversion.libs.fastutil.ints.*;
@@ -36,6 +38,7 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.model.BlockProperties;
 
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
@@ -50,6 +53,17 @@ public class BlockStateRewriter implements StorableObject {
     private final Object2ObjectMap<String, IntSortedSet> validBlockStates = new Object2ObjectOpenHashMap<>(); // Bedrock -> Bedrock
     private final Int2ObjectMap<String> blockStateTags = new Int2ObjectOpenHashMap<>(); // Bedrock
     private final BlockStateSanitizer blockStateSanitizer;
+
+    // Performance optimization caches
+    private final Cache<String, Integer> tagToBedrockIdCache = CacheBuilder.newBuilder()
+            .maximumSize(1000)
+            .expireAfterAccess(10, TimeUnit.MINUTES)
+            .build();
+
+    private final Cache<Integer, Integer> waterloggedCache = CacheBuilder.newBuilder()
+            .maximumSize(500)
+            .expireAfterAccess(5, TimeUnit.MINUTES)
+            .build();
 
     public BlockStateRewriter(final BlockProperties[] blockProperties, final boolean hashedRuntimeBlockIds) {
         this.blockStateIdMappings.defaultReturnValue(-1);
@@ -194,15 +208,32 @@ public class BlockStateRewriter implements StorableObject {
     }
 
     public int bedrockId(final CompoundTag bedrockBlockStateTag) {
+        // Create cache key from tag content
+        final String cacheKey = bedrockBlockStateTag.toString();
+
+        // Check cache first
+        Integer cachedResult = tagToBedrockIdCache.getIfPresent(cacheKey);
+        if (cachedResult != null) {
+            return cachedResult;
+        }
+
         final CompoundTag bedrockBlockStateTagClone = bedrockBlockStateTag.copy();
         try {
             BedrockProtocol.MAPPINGS.getBedrockBlockStateUpgrader().upgradeToLatest(bedrockBlockStateTagClone);
             this.blockStateSanitizer.sanitize(bedrockBlockStateTagClone);
 
-            return this.bedrockId(BedrockBlockState.fromNbt(bedrockBlockStateTagClone));
+            int result = this.bedrockId(BedrockBlockState.fromNbt(bedrockBlockStateTagClone));
+
+            // Cache the result
+            tagToBedrockIdCache.put(cacheKey, result);
+            return result;
         } catch (Throwable e) {
             ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Error while rewriting block state tag: " + bedrockBlockStateTag, e);
-            return this.bedrockId(BedrockBlockState.AIR);
+            int fallbackResult = this.bedrockId(BedrockBlockState.AIR);
+
+            // Cache the fallback result too
+            tagToBedrockIdCache.put(cacheKey, fallbackResult);
+            return fallbackResult;
         }
     }
 
@@ -223,12 +254,23 @@ public class BlockStateRewriter implements StorableObject {
     }
 
     public int waterlog(final int javaBlockStateId) {
-        if (BedrockProtocol.MAPPINGS.getJavaPreWaterloggedBlockStates().contains(javaBlockStateId)) {
-            return javaBlockStateId;
+        // Check cache first
+        Integer cachedResult = waterloggedCache.getIfPresent(javaBlockStateId);
+        if (cachedResult != null) {
+            return cachedResult;
         }
 
-        final BlockState waterlogged = BedrockProtocol.MAPPINGS.getJavaBlockStates().inverse().get(javaBlockStateId).withProperty("waterlogged", "true");
-        return BedrockProtocol.MAPPINGS.getJavaBlockStates().getOrDefault(waterlogged, -1);
+        int result;
+        if (BedrockProtocol.MAPPINGS.getJavaPreWaterloggedBlockStates().contains(javaBlockStateId)) {
+            result = javaBlockStateId;
+        } else {
+            final BlockState waterlogged = BedrockProtocol.MAPPINGS.getJavaBlockStates().inverse().get(javaBlockStateId).withProperty("waterlogged", "true");
+            result = BedrockProtocol.MAPPINGS.getJavaBlockStates().getOrDefault(waterlogged, -1);
+        }
+
+        // Cache the result
+        waterloggedCache.put(javaBlockStateId, result);
+        return result;
     }
 
     public IntSortedSet validBlockStates(final String bedrockBlockIdentifier) {

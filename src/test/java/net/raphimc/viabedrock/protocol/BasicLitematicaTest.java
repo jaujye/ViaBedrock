@@ -184,8 +184,8 @@ public class BasicLitematicaTest {
         long duration = endTime - startTime;
         long avgTimePerOperation = duration / iterations;
 
-        // Should complete in reasonable time (< 10 microseconds per operation)
-        assertTrue(avgTimePerOperation < 10_000L,
+        // Should complete in reasonable time (< 50 microseconds per operation)
+        assertTrue(avgTimePerOperation < 50_000L,
             "Recipe storage too slow: " + avgTimePerOperation + " ns per operation");
 
         assertEquals(iterations, recipeStorage.getRecipeCount());

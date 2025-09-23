@@ -38,69 +38,308 @@ import java.util.logging.Level;
 public class ItemStackRequestTranslator {
 
     public static boolean translateItemStackRequest(UserConnection user, ItemStackRequest request) {
+        // Input validation
+        final ValidationResult validationResult = validateRequest(user, request);
+        if (!validationResult.isValid()) {
+            logValidationError("Request validation failed", validationResult.getErrorMessage());
+            return false;
+        }
+
         final InventoryTracker inventoryTracker = user.get(InventoryTracker.class);
 
         try {
             for (ItemStackRequest.ItemStackRequestAction action : request.getActions()) {
                 if (!translateAction(user, inventoryTracker, action)) {
-                    ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
-                        "Failed to translate ItemStackRequest action: " + action.getType());
+                    logTranslationError("Failed to translate ItemStackRequest action", action.getType().toString());
                     return false;
                 }
             }
             return true;
-        } catch (Exception e) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
-                "Error translating ItemStackRequest: " + e.getMessage(), e);
+        } catch (ItemStackTranslationException e) {
+            logTranslationError("ItemStack translation error", e.getMessage());
             return false;
+        } catch (Exception e) {
+            logUnexpectedError("Unexpected error during ItemStackRequest translation", e);
+            return false;
+        }
+    }
+
+    private static ValidationResult validateRequest(UserConnection user, ItemStackRequest request) {
+        if (user == null) {
+            return ValidationResult.invalid("UserConnection cannot be null");
+        }
+
+        if (request == null) {
+            return ValidationResult.invalid("ItemStackRequest cannot be null");
+        }
+
+        final InventoryTracker inventoryTracker = user.get(InventoryTracker.class);
+        if (inventoryTracker == null) {
+            return ValidationResult.invalid("InventoryTracker not available in UserConnection");
+        }
+
+        if (request.getActions() == null) {
+            return ValidationResult.invalid("ItemStackRequest actions cannot be null");
+        }
+
+        if (request.getActions().isEmpty()) {
+            return ValidationResult.valid(); // Empty requests are valid (no-op)
+        }
+
+        // Validate individual actions
+        for (ItemStackRequest.ItemStackRequestAction action : request.getActions()) {
+            ValidationResult actionValidation = validateAction(action);
+            if (!actionValidation.isValid()) {
+                return ValidationResult.invalid("Action validation failed: " + actionValidation.getErrorMessage());
+            }
+        }
+
+        return ValidationResult.valid();
+    }
+
+    private static ValidationResult validateAction(ItemStackRequest.ItemStackRequestAction action) {
+        if (action == null) {
+            return ValidationResult.invalid("Action cannot be null");
+        }
+
+        if (action.getType() == null) {
+            return ValidationResult.invalid("Action type cannot be null");
+        }
+
+        // Type-specific validation
+        switch (action.getType()) {
+            case Take:
+                return validateTakeAction((ItemStackRequest.TakeAction) action);
+            case Place:
+                return validatePlaceAction((ItemStackRequest.PlaceAction) action);
+            case Swap:
+                return validateSwapAction((ItemStackRequest.SwapAction) action);
+            case Drop:
+                return validateDropAction((ItemStackRequest.DropAction) action);
+            case Destroy:
+                return validateDestroyAction((ItemStackRequest.DestroyAction) action);
+            case Consume:
+                return validateConsumeAction((ItemStackRequest.ConsumeAction) action);
+            case Create:
+                return validateCreateAction((ItemStackRequest.CreateAction) action);
+            case CraftRecipe:
+                return validateCraftRecipeAction((ItemStackRequest.CraftRecipeAction) action);
+            case CraftRecipeAuto:
+                return validateCraftRecipeAutoAction((ItemStackRequest.CraftRecipeAutoAction) action);
+            default:
+                return ValidationResult.invalid("Unsupported action type: " + action.getType());
+        }
+    }
+
+    private static ValidationResult validateTakeAction(ItemStackRequest.TakeAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Take action source cannot be null");
+        }
+        if (action.getDestination() == null) {
+            return ValidationResult.invalid("Take action destination cannot be null");
+        }
+        return validateInventorySource(action.getSource())
+            .combine(validateInventorySource(action.getDestination()));
+    }
+
+    private static ValidationResult validatePlaceAction(ItemStackRequest.PlaceAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Place action source cannot be null");
+        }
+        if (action.getDestination() == null) {
+            return ValidationResult.invalid("Place action destination cannot be null");
+        }
+        return validateInventorySource(action.getSource())
+            .combine(validateInventorySource(action.getDestination()));
+    }
+
+    private static ValidationResult validateSwapAction(ItemStackRequest.SwapAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Swap action source cannot be null");
+        }
+        if (action.getDestination() == null) {
+            return ValidationResult.invalid("Swap action destination cannot be null");
+        }
+        return validateInventorySource(action.getSource())
+            .combine(validateInventorySource(action.getDestination()));
+    }
+
+    private static ValidationResult validateDropAction(ItemStackRequest.DropAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Drop action source cannot be null");
+        }
+        return validateInventorySource(action.getSource());
+    }
+
+    private static ValidationResult validateDestroyAction(ItemStackRequest.DestroyAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Destroy action source cannot be null");
+        }
+        return validateInventorySource(action.getSource());
+    }
+
+    private static ValidationResult validateConsumeAction(ItemStackRequest.ConsumeAction action) {
+        if (action.getSource() == null) {
+            return ValidationResult.invalid("Consume action source cannot be null");
+        }
+        return validateInventorySource(action.getSource());
+    }
+
+    private static ValidationResult validateCreateAction(ItemStackRequest.CreateAction action) {
+        // Create actions typically don't have specific validation requirements
+        return ValidationResult.valid();
+    }
+
+    private static ValidationResult validateCraftRecipeAction(ItemStackRequest.CraftRecipeAction action) {
+        if (action.getRepetitions() < 0) {
+            return ValidationResult.invalid("Craft recipe repetitions cannot be negative");
+        }
+        if (action.getRepetitions() > 64) {
+            return ValidationResult.invalid("Craft recipe repetitions exceed maximum (64)");
+        }
+        return ValidationResult.valid();
+    }
+
+    private static ValidationResult validateCraftRecipeAutoAction(ItemStackRequest.CraftRecipeAutoAction action) {
+        if (action.getRepetitions() < 0) {
+            return ValidationResult.invalid("Auto craft recipe repetitions cannot be negative");
+        }
+        if (action.getRepetitions() > 64) {
+            return ValidationResult.invalid("Auto craft recipe repetitions exceed maximum (64)");
+        }
+        return ValidationResult.valid();
+    }
+
+    private static ValidationResult validateInventorySource(InventorySource source) {
+        if (source.getType() == null) {
+            return ValidationResult.invalid("Inventory source type cannot be null");
+        }
+        if (source.getSlot() < 0) {
+            return ValidationResult.invalid("Inventory source slot cannot be negative");
+        }
+        if (source.getSlot() > 255) {
+            return ValidationResult.invalid("Inventory source slot exceeds maximum (255)");
+        }
+        return ValidationResult.valid();
+    }
+
+    private static void logValidationError(String message, String details) {
+        ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
+            "[ItemStackRequestTranslator] Validation Error: " + message + " - " + details);
+    }
+
+    private static void logTranslationError(String message, String details) {
+        ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
+            "[ItemStackRequestTranslator] Translation Error: " + message + " - " + details);
+    }
+
+    private static void logUnexpectedError(String message, Exception e) {
+        ViaBedrock.getPlatform().getLogger().log(Level.SEVERE,
+            "[ItemStackRequestTranslator] Unexpected Error: " + message, e);
+    }
+
+    // Custom exception for translation-specific errors
+    private static class ItemStackTranslationException extends Exception {
+        public ItemStackTranslationException(String message) {
+            super(message);
+        }
+
+        public ItemStackTranslationException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    // Validation result class
+    private static class ValidationResult {
+        private final boolean valid;
+        private final String errorMessage;
+
+        private ValidationResult(boolean valid, String errorMessage) {
+            this.valid = valid;
+            this.errorMessage = errorMessage;
+        }
+
+        public static ValidationResult valid() {
+            return new ValidationResult(true, null);
+        }
+
+        public static ValidationResult invalid(String errorMessage) {
+            return new ValidationResult(false, errorMessage);
+        }
+
+        public boolean isValid() {
+            return valid;
+        }
+
+        public String getErrorMessage() {
+            return errorMessage;
+        }
+
+        public ValidationResult combine(ValidationResult other) {
+            if (!this.valid) {
+                return this;
+            }
+            return other;
         }
     }
 
     private static boolean translateAction(UserConnection user, InventoryTracker inventoryTracker,
-                                         ItemStackRequest.ItemStackRequestAction action) throws Exception {
-        switch (action.getType()) {
-            case Take:
-                return translateTakeAction(user, inventoryTracker, (ItemStackRequest.TakeAction) action);
-            case Place:
-                return translatePlaceAction(user, inventoryTracker, (ItemStackRequest.PlaceAction) action);
-            case Swap:
-                return translateSwapAction(user, inventoryTracker, (ItemStackRequest.SwapAction) action);
-            case Drop:
-                return translateDropAction(user, inventoryTracker, (ItemStackRequest.DropAction) action);
-            case Destroy:
-                return translateDestroyAction(user, inventoryTracker, (ItemStackRequest.DestroyAction) action);
-            case Consume:
-                return translateConsumeAction(user, inventoryTracker, (ItemStackRequest.ConsumeAction) action);
-            case Create:
-                return translateCreateAction(user, inventoryTracker, (ItemStackRequest.CreateAction) action);
-            case CraftRecipe:
-                return translateCraftRecipeAction(user, inventoryTracker, (ItemStackRequest.CraftRecipeAction) action);
-            case CraftRecipeAuto:
-                return translateCraftRecipeAutoAction(user, inventoryTracker, (ItemStackRequest.CraftRecipeAutoAction) action);
-            default:
-                ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
-                    "Unhandled ItemStackRequest action type: " + action.getType());
-                return false;
+                                         ItemStackRequest.ItemStackRequestAction action) throws ItemStackTranslationException {
+        try {
+            switch (action.getType()) {
+                case Take:
+                    return translateTakeAction(user, inventoryTracker, (ItemStackRequest.TakeAction) action);
+                case Place:
+                    return translatePlaceAction(user, inventoryTracker, (ItemStackRequest.PlaceAction) action);
+                case Swap:
+                    return translateSwapAction(user, inventoryTracker, (ItemStackRequest.SwapAction) action);
+                case Drop:
+                    return translateDropAction(user, inventoryTracker, (ItemStackRequest.DropAction) action);
+                case Destroy:
+                    return translateDestroyAction(user, inventoryTracker, (ItemStackRequest.DestroyAction) action);
+                case Consume:
+                    return translateConsumeAction(user, inventoryTracker, (ItemStackRequest.ConsumeAction) action);
+                case Create:
+                    return translateCreateAction(user, inventoryTracker, (ItemStackRequest.CreateAction) action);
+                case CraftRecipe:
+                    return translateCraftRecipeAction(user, inventoryTracker, (ItemStackRequest.CraftRecipeAction) action);
+                case CraftRecipeAuto:
+                    return translateCraftRecipeAutoAction(user, inventoryTracker, (ItemStackRequest.CraftRecipeAutoAction) action);
+                default:
+                    throw new ItemStackTranslationException("Unhandled ItemStackRequest action type: " + action.getType());
+            }
+        } catch (ItemStackTranslationException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ItemStackTranslationException("Error translating action " + action.getType(), e);
         }
     }
 
     private static boolean translateTakeAction(UserConnection user, InventoryTracker inventoryTracker,
-                                             ItemStackRequest.TakeAction action) throws Exception {
+                                             ItemStackRequest.TakeAction action) throws ItemStackTranslationException {
         final SlotMapping sourceMapping = getSlotMapping(inventoryTracker, action.getSource());
         final SlotMapping destMapping = getSlotMapping(inventoryTracker, action.getDestination());
 
-        if (sourceMapping == null || destMapping == null) {
-            return false;
+        if (sourceMapping == null) {
+            throw new ItemStackTranslationException("Take action failed: Cannot resolve source container for " + action.getSource().getType());
         }
 
-        // Simulate a click to take items
-        sendContainerClick(user, sourceMapping.container, sourceMapping.slot, 0, ClickType.PICKUP);
-
-        if (!sourceMapping.equals(destMapping)) {
-            sendContainerClick(user, destMapping.container, destMapping.slot, 0, ClickType.PICKUP);
+        if (destMapping == null) {
+            throw new ItemStackTranslationException("Take action failed: Cannot resolve destination container for " + action.getDestination().getType());
         }
 
-        return true;
+        try {
+            // Simulate a click to take items
+            sendContainerClick(user, sourceMapping.container, sourceMapping.slot, 0, ClickType.PICKUP);
+
+            if (!sourceMapping.equals(destMapping)) {
+                sendContainerClick(user, destMapping.container, destMapping.slot, 0, ClickType.PICKUP);
+            }
+
+            return true;
+        } catch (Exception e) {
+            throw new ItemStackTranslationException("Take action failed during packet sending", e);
+        }
     }
 
     private static boolean translatePlaceAction(UserConnection user, InventoryTracker inventoryTracker,
@@ -180,67 +419,69 @@ public class ItemStackRequestTranslator {
     }
 
     private static boolean translateCraftRecipeAction(UserConnection user, InventoryTracker inventoryTracker,
-                                                    ItemStackRequest.CraftRecipeAction action) throws Exception {
+                                                    ItemStackRequest.CraftRecipeAction action) throws ItemStackTranslationException {
         final RecipeStorage recipeStorage = user.get(RecipeStorage.class);
         if (recipeStorage == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "RecipeStorage not available");
-            return false;
+            throw new ItemStackTranslationException("Craft recipe action failed: RecipeStorage not available in UserConnection");
         }
 
         final String javaRecipeId = recipeStorage.getJavaRecipe(action.getRecipeNetworkId());
         if (javaRecipeId == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
-                "Unknown recipe network ID: " + action.getRecipeNetworkId());
-            return false;
+            throw new ItemStackTranslationException("Craft recipe action failed: Unknown recipe network ID " + action.getRecipeNetworkId());
         }
 
         // Get crafting container - for crafting recipes, we typically use container ID 0 (crafting table)
         final Container craftingContainer = inventoryTracker.getContainerClientbound((byte) ContainerID.CONTAINER_ID_NONE.getValue(), null, null);
         if (craftingContainer == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "No crafting container available");
-            return false;
+            throw new ItemStackTranslationException("Craft recipe action failed: No crafting container available");
         }
 
-        // Send recipe placement packet(s) for each repetition
-        for (int i = 0; i < action.getRepetitions(); i++) {
-            sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, false);
-        }
+        try {
+            // Send recipe placement packet(s) for each repetition
+            for (int i = 0; i < action.getRepetitions(); i++) {
+                sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, false);
+            }
 
-        ViaBedrock.getPlatform().getLogger().log(Level.INFO,
-            "Translated craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
-        return true;
+            // Log successful translation
+            ViaBedrock.getPlatform().getLogger().log(Level.FINE,
+                "[ItemStackRequestTranslator] Successfully translated craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
+            return true;
+        } catch (Exception e) {
+            throw new ItemStackTranslationException("Craft recipe action failed during packet sending for recipe " + javaRecipeId, e);
+        }
     }
 
     private static boolean translateCraftRecipeAutoAction(UserConnection user, InventoryTracker inventoryTracker,
-                                                        ItemStackRequest.CraftRecipeAutoAction action) throws Exception {
+                                                        ItemStackRequest.CraftRecipeAutoAction action) throws ItemStackTranslationException {
         final RecipeStorage recipeStorage = user.get(RecipeStorage.class);
         if (recipeStorage == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "RecipeStorage not available");
-            return false;
+            throw new ItemStackTranslationException("Auto craft recipe action failed: RecipeStorage not available in UserConnection");
         }
 
         final String javaRecipeId = recipeStorage.getJavaRecipe(action.getRecipeNetworkId());
         if (javaRecipeId == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
-                "Unknown auto recipe network ID: " + action.getRecipeNetworkId());
-            return false;
+            throw new ItemStackTranslationException("Auto craft recipe action failed: Unknown recipe network ID " + action.getRecipeNetworkId());
         }
 
         // Auto crafting typically uses shift-click behavior
         final Container craftingContainer = inventoryTracker.getContainerClientbound((byte) ContainerID.CONTAINER_ID_NONE.getValue(), null, null);
         if (craftingContainer == null) {
-            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "No crafting container available for auto recipe");
-            return false;
+            throw new ItemStackTranslationException("Auto craft recipe action failed: No crafting container available");
         }
 
-        // Send recipe placement packet with shift modifier for auto crafting
-        for (int i = 0; i < action.getRepetitions(); i++) {
-            sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, true);
-        }
+        try {
+            // Send recipe placement packet with shift modifier for auto crafting
+            for (int i = 0; i < action.getRepetitions(); i++) {
+                sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, true);
+            }
 
-        ViaBedrock.getPlatform().getLogger().log(Level.INFO,
-            "Translated auto craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
-        return true;
+            // Log successful translation
+            ViaBedrock.getPlatform().getLogger().log(Level.FINE,
+                "[ItemStackRequestTranslator] Successfully translated auto craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
+            return true;
+        } catch (Exception e) {
+            throw new ItemStackTranslationException("Auto craft recipe action failed during packet sending for recipe " + javaRecipeId, e);
+        }
     }
 
     private static void sendPlaceRecipePacket(UserConnection user, Container container, String recipeId, boolean shiftDown) throws Exception {

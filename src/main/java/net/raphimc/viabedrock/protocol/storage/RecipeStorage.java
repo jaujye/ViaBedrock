@@ -40,6 +40,12 @@ public class RecipeStorage implements StorableObject {
             return;
         }
 
+        // Remove old mapping if Java recipe ID was already mapped to a different Bedrock ID
+        int oldBedrockId = this.javaToBedrockRecipes.getInt(javaRecipeId);
+        if (oldBedrockId != -1 && oldBedrockId != bedrockNetworkId) {
+            this.bedrockToJavaRecipes.remove(oldBedrockId);
+        }
+
         this.bedrockToJavaRecipes.put(bedrockNetworkId, javaRecipeId);
         this.javaToBedrockRecipes.put(javaRecipeId, bedrockNetworkId);
     }

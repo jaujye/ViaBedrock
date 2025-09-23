@@ -103,7 +103,9 @@ public class ServuxProtocolStorage implements StorableObject {
     }
 
     public void cacheEntityData(long entityId, byte[] nbtData) {
-        entityDataCache.put(entityId, nbtData);
+        if (nbtData != null) {
+            entityDataCache.put(entityId, nbtData);
+        }
     }
 
     public byte[] getEntityData(long entityId) {
@@ -115,7 +117,9 @@ public class ServuxProtocolStorage implements StorableObject {
     }
 
     public void cacheSchematic(String name, byte[] data) {
-        schematicCache.put(name, data);
+        if (name != null && data != null) {
+            schematicCache.put(name, data);
+        }
     }
 
     public byte[] getSchematic(String name) {

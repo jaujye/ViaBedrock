@@ -232,7 +232,7 @@ public class ServuxProtocolStorageTest {
             storage.cacheEntityData(entityId, null);
 
             assertNull(storage.getEntityData(entityId));
-            assertEquals(1, storage.getCachedEntityDataCount());
+            assertEquals(0, storage.getCachedEntityDataCount()); // Null data should not be cached
         }
 
         @Test

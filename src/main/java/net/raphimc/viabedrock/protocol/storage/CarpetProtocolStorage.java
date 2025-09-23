@@ -27,7 +27,7 @@ public class CarpetProtocolStorage implements StorableObject {
     private boolean easyPlaceToggleSupported = false;
 
     public void handleCarpetHello(final byte[] data) {
-        if (data.length >= 1) {
+        if (data != null && data.length >= 1) {
             this.carpetDetected = true;
             this.protocolVersion = data[0] & 0xFF;
             this.accuratePlacementSupported = this.protocolVersion >= 2;

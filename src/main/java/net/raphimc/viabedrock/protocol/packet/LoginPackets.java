@@ -144,7 +144,18 @@ public class LoginPackets {
                 throw new RuntimeException("Could not enable encryption", e);
             }
 
+            // Create JWT token for CLIENT_TO_SERVER_HANDSHAKE to complete encryption handshake
+            final String encodedPublicKey = Base64.getEncoder().encodeToString(authChainData.getPublicKey().getEncoded());
+            final String handshakeJwt = Jwts.builder()
+                    .signWith(authChainData.getPrivateKey(), Jwts.SIG.ES384)
+                    .header().add("x5u", encodedPublicKey).and()
+                    .claim("salt", Base64.getEncoder().encodeToString(new byte[16])) // Empty salt for client response
+                    .issuedAt(Date.from(Instant.now()))
+                    .expiration(Date.from(Instant.now().plus(1, ChronoUnit.HOURS)))
+                    .compact();
+
             final PacketWrapper clientToServerHandshake = PacketWrapper.create(ServerboundBedrockPackets.CLIENT_TO_SERVER_HANDSHAKE, wrapper.user());
+            clientToServerHandshake.write(BedrockTypes.STRING, handshakeJwt); // Write JWT token to complete handshake
             clientToServerHandshake.sendToServer(BedrockProtocol.class);
         });
 

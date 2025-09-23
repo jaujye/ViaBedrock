@@ -31,6 +31,7 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerID;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InventorySourceType;
 import net.raphimc.viabedrock.protocol.data.enums.java.ClickType;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
+import net.raphimc.viabedrock.protocol.storage.RecipeStorage;
 
 import java.util.logging.Level;
 
@@ -180,19 +181,74 @@ public class ItemStackRequestTranslator {
 
     private static boolean translateCraftRecipeAction(UserConnection user, InventoryTracker inventoryTracker,
                                                     ItemStackRequest.CraftRecipeAction action) throws Exception {
-        // For now, we'll just acknowledge crafting actions
-        // Full crafting implementation would require recipe translation
+        final RecipeStorage recipeStorage = user.get(RecipeStorage.class);
+        if (recipeStorage == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "RecipeStorage not available");
+            return false;
+        }
+
+        final String javaRecipeId = recipeStorage.getJavaRecipe(action.getRecipeNetworkId());
+        if (javaRecipeId == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
+                "Unknown recipe network ID: " + action.getRecipeNetworkId());
+            return false;
+        }
+
+        // Get crafting container - for crafting recipes, we typically use container ID 0 (crafting table)
+        final Container craftingContainer = inventoryTracker.getContainerClientbound((byte) ContainerID.CONTAINER_ID_NONE.getValue(), null, null);
+        if (craftingContainer == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "No crafting container available");
+            return false;
+        }
+
+        // Send recipe placement packet(s) for each repetition
+        for (int i = 0; i < action.getRepetitions(); i++) {
+            sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, false);
+        }
+
         ViaBedrock.getPlatform().getLogger().log(Level.INFO,
-            "Craft recipe action: " + action.getRecipeNetworkId() + " x" + action.getRepetitions());
+            "Translated craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
         return true;
     }
 
     private static boolean translateCraftRecipeAutoAction(UserConnection user, InventoryTracker inventoryTracker,
                                                         ItemStackRequest.CraftRecipeAutoAction action) throws Exception {
-        // Similar to craft recipe, acknowledge but don't fully implement yet
+        final RecipeStorage recipeStorage = user.get(RecipeStorage.class);
+        if (recipeStorage == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "RecipeStorage not available");
+            return false;
+        }
+
+        final String javaRecipeId = recipeStorage.getJavaRecipe(action.getRecipeNetworkId());
+        if (javaRecipeId == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
+                "Unknown auto recipe network ID: " + action.getRecipeNetworkId());
+            return false;
+        }
+
+        // Auto crafting typically uses shift-click behavior
+        final Container craftingContainer = inventoryTracker.getContainerClientbound((byte) ContainerID.CONTAINER_ID_NONE.getValue(), null, null);
+        if (craftingContainer == null) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "No crafting container available for auto recipe");
+            return false;
+        }
+
+        // Send recipe placement packet with shift modifier for auto crafting
+        for (int i = 0; i < action.getRepetitions(); i++) {
+            sendPlaceRecipePacket(user, craftingContainer, javaRecipeId, true);
+        }
+
         ViaBedrock.getPlatform().getLogger().log(Level.INFO,
-            "Craft recipe auto action: " + action.getRecipeNetworkId() + " x" + action.getRepetitions());
+            "Translated auto craft recipe: " + javaRecipeId + " x" + action.getRepetitions());
         return true;
+    }
+
+    private static void sendPlaceRecipePacket(UserConnection user, Container container, String recipeId, boolean shiftDown) throws Exception {
+        final PacketWrapper placeRecipe = PacketWrapper.create(ServerboundPackets1_21_6.PLACE_RECIPE, user);
+        placeRecipe.write(Types.VAR_INT, (int) container.javaContainerId()); // container id
+        placeRecipe.write(Types.STRING, recipeId); // recipe ResourceLocation
+        placeRecipe.write(Types.BOOLEAN, shiftDown); // shift key state (for auto crafting)
+        placeRecipe.sendToServer(BedrockProtocol.class);
     }
 
     private static SlotMapping getSlotMapping(InventoryTracker inventoryTracker, InventorySource source) {

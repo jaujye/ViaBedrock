@@ -29,6 +29,7 @@ import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.model.container.player.InventoryContainer;
 import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
 import net.raphimc.viabedrock.api.model.entity.Entity;
+import net.raphimc.viabedrock.api.util.AccuratePlacementUtil;
 import net.raphimc.viabedrock.api.util.BitSets;
 import net.raphimc.viabedrock.api.util.EnumUtil;
 import net.raphimc.viabedrock.api.util.MathUtil;
@@ -46,6 +47,7 @@ import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.rewriter.GameTypeRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.storage.*;
+import net.raphimc.viabedrock.protocol.storage.CarpetProtocolStorage;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 import java.util.Set;
@@ -399,6 +401,45 @@ public class ClientPlayerPackets {
                 }
                 default -> throw new IllegalStateException("Unhandled InteractActionType: " + action);
             }
+        });
+        protocol.registerServerbound(ServerboundPackets1_21_6.USE_ITEM_ON, ServerboundBedrockPackets.INVENTORY_TRANSACTION, wrapper -> {
+            final CarpetProtocolStorage carpetStorage = wrapper.user().get(CarpetProtocolStorage.class);
+            final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
+            final InventoryContainer inventoryContainer = wrapper.user().get(InventoryTracker.class).getInventoryContainer();
+            final ClientPlayerEntity clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
+
+            final BlockPosition position = wrapper.read(Types.BLOCK_POSITION1_14); // position
+            final Direction face = Direction.values()[wrapper.read(Types.VAR_INT)]; // face
+            final float cursorX = wrapper.read(Types.FLOAT); // cursor x
+            final float cursorY = wrapper.read(Types.FLOAT); // cursor y
+            final float cursorZ = wrapper.read(Types.FLOAT); // cursor z
+            final InteractionHand hand = InteractionHand.values()[wrapper.read(Types.VAR_INT)]; // hand
+            final boolean insideBlock = wrapper.read(Types.BOOLEAN); // inside block
+            final int sequence = wrapper.read(Types.VAR_INT); // sequence
+
+            if (hand != InteractionHand.MAIN_HAND) {
+                wrapper.cancel();
+                return;
+            }
+
+            final Position3f clickPosition = new Position3f(cursorX, cursorY, cursorZ);
+
+            if (carpetStorage != null && carpetStorage.isAccuratePlacementSupported()) {
+                final int accurateBlockState = AccuratePlacementUtil.calculateAccurateBlockState(position, face, clickPosition, wrapper.user());
+                chunkTracker.handleBlockChange(position, sequence, accurateBlockState);
+            }
+
+            wrapper.write(BedrockTypes.VAR_INT, 0); // legacy request id
+            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, ComplexInventoryTransaction_Type.ItemUseTransaction.getValue()); // transaction type
+            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // actions count
+            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, ItemUseInventoryTransaction_ActionType.Place.getValue()); // action type
+            wrapper.write(BedrockTypes.BLOCK_POSITION, position); // block position
+            wrapper.write(BedrockTypes.VAR_INT, face.ordinal()); // block face
+            wrapper.write(BedrockTypes.VAR_INT, (int) inventoryContainer.getSelectedHotbarSlot()); // hotbar slot
+            wrapper.write(wrapper.user().get(ItemRewriter.class).itemType(), inventoryContainer.getSelectedHotbarItem()); // held item
+            wrapper.write(BedrockTypes.POSITION_3F, clientPlayer.position()); // player position
+            wrapper.write(BedrockTypes.POSITION_3F, clickPosition); // click position
+            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // block runtime id
         });
         protocol.registerServerbound(ServerboundPackets1_21_6.MOVE_PLAYER_STATUS_ONLY, null, wrapper -> {
             wrapper.cancel();
